@@ -1,0 +1,54 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Tier {
+  BRONZE
+  SILVER
+  GOLD
+  PLATINUM
+}
+
+enum LoyaltyReason {
+  STAY_COMPLETED
+  REDEEMED
+  BONUS
+  ADJUSTMENT
+}
+
+model Guest {
+  id                   String               @id @default(uuid()) @db.Uuid
+  fullName             String
+  email                String               @unique
+  phone                String?
+  passportOrIdNumber   String?
+  tier                 Tier                 @default(BRONZE)
+  loyaltyPointsBalance Int                  @default(0)
+  lifetimePoints       Int                  @default(0)
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  transactions         LoyaltyTransaction[]
+}
+
+model LoyaltyTransaction {
+  id            String        @id @default(uuid()) @db.Uuid
+  guestId       String        @db.Uuid
+  guest         Guest         @relation(fields: [guestId], references: [id])
+  reservationId String?       @db.Uuid
+  pointsDelta   Int
+  reason        LoyaltyReason
+  createdAt     DateTime      @default(now())
+
+  @@unique([reservationId, reason])
+  @@index([guestId, createdAt])
+}
+
+model ProcessedEvent {
+  eventId     String   @id @db.Uuid
+  processedAt DateTime @default(now())
+}
