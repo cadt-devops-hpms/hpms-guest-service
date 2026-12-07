@@ -19,6 +19,7 @@ The `x-api-key` header is declared in Swagger but enforced by the API gateway, n
 | `GET` | `/guests/:id/loyalty?page=1&limit=50` | 200 balance, tier and ledger page, newest first | 400, 404 |
 | `POST` | `/guests/:id/loyalty/redeem` | 200 `{ guestId, redeemed, loyaltyPointsBalance, transactionId }` | 400, 404, 422 `Not enough loyalty points` |
 | `GET` | `/health` | 200 terminus result | 503 database down |
+| `GET` | `/metrics` | 200 Prometheus text (`http_requests_total`, `http_request_duration_seconds`, process metrics) | — |
 
 `GuestResponse` never contains the raw passport/ID number, only `passportMasked` (`****` + last 4).
 
@@ -34,7 +35,11 @@ on the response and on every JSON log line.
 - **`LoyaltyService.creditStay()`** credits `floor(totalAmount)` points per completed stay,
   is idempotent per `eventId` (`ProcessedEvent` table) and recomputes the tier:
   SILVER ≥ 1,000, GOLD ≥ 5,000, PLATINUM ≥ 15,000 lifetime points.
-  It will be called by the RabbitMQ consumer (not wired yet; see `TODO(events)`).
+  `CheckoutConsumer` (`src/loyalty/checkout.consumer.ts`) calls it for every `reservation.checked_out`
+  event on queue `guest-service.q`. Duplicates (same `eventId` or same reservation) and unknown
+  guests are logged and acked. DB errors are retried 3 times on our own queue, then
+  dead-lettered to `guest-service.dlq`. Without `RABBITMQ_URL` the consumer doesn't run
+  (the service logs a warning), which is how the tests run.
 - `PATCH` never changes tier or points; only the ledger does.
 
 ## Environment
@@ -44,8 +49,9 @@ on the response and on every JSON log line.
 | `SERVICE_NAME` | `guest-service` | `service` field on every log line |
 | `PORT` | `3001` | HTTP port |
 | `DOCS_PREFIX` | `guests` | Swagger served at `/${DOCS_PREFIX}/docs` |
-| `DATABASE_URL` | `postgresql://guest_user:change-me@localhost:5432/guest_db` | Postgres connection |
-| `TEST_DATABASE_URL` | `postgresql://guest_user:change-me@localhost:5432/guest_db_test` | Optional. If set, integration tests use it instead of `DATABASE_URL` |
+| `DATABASE_URL` | `postgresql://guest_user:change-me@localhost:5435/guest_db` | Postgres connection |
+| `RABBITMQ_URL` | `amqp://hpms:change-me@localhost:5672` | Broker for the loyalty consumer. Optional locally, required in compose / on the VM |
+| `TEST_DATABASE_URL` | `postgresql://guest_user:change-me@localhost:5435/guest_db_test` | Optional. If set, integration tests use it instead of `DATABASE_URL` |
 | `LOG_LEVEL` | `info` | Optional pino level (tests default to `silent`) |
 
 Copy `.env.example` to `.env`. The app and the tests load `.env` automatically; real
@@ -54,7 +60,7 @@ environment variables take precedence.
 ## Running locally
 
 ```bash
-docker compose up -d --wait    # Postgres 16 on :5432 (guest_db + guest_db_test)
+docker compose up -d --wait    # Postgres 16 on :5435 (guest_db + guest_db_test)
 npm install
 npx prisma migrate deploy      # or: npx prisma migrate dev
 npm run start:dev              # http://localhost:3001/guests/docs
@@ -74,9 +80,27 @@ database:
 
 ```bash
 createdb -O guest_user guest_db_test   # skip if using docker compose (created automatically)
-DATABASE_URL=postgresql://guest_user:change-me@localhost:5432/guest_db_test npx prisma migrate deploy
-echo 'TEST_DATABASE_URL=postgresql://guest_user:change-me@localhost:5432/guest_db_test' >> .env
+DATABASE_URL=postgresql://guest_user:change-me@localhost:5435/guest_db_test npx prisma migrate deploy
+echo 'TEST_DATABASE_URL=postgresql://guest_user:change-me@localhost:5435/guest_db_test' >> .env
 ```
 
 If `TEST_DATABASE_URL` is set, the suite refuses to run against any other database.
 Without it, the tests use `DATABASE_URL` (fine in CI with a throwaway Postgres).
+
+## Docker and CI
+
+```bash
+docker build -t hpms-guest-service .
+```
+
+`docker-entrypoint.sh` runs `prisma migrate deploy` and then starts the app, so every deploy
+migrates first (guide §3.6). That's why `prisma` is a runtime dependency. The `migrate` build target
+still exists if you want to run migrations as a one-off job.
+
+CI (`.github/workflows/ci.yml`) runs lint, tsc, unit tests, migrations and integration tests on every
+PR. On `main` it pushes `<DOCKERHUB_NAMESPACE>/hpms-guest-service:<sha>` and `:latest` to Docker Hub
+and sends `service-released` to `hpms-infra`, which deploys that SHA (guide §10). Needed: org secrets
+`DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `INFRA_DISPATCH_TOKEN` and org variable `DOCKERHUB_NAMESPACE`.
+
+`@golevelup/nestjs-rabbitmq` → `amqp-connection-manager` → `promise-breaker@7` is ESM-only. Node 22
+loads it natively; Jest needs the `transformIgnorePatterns` entry in `package.json`.

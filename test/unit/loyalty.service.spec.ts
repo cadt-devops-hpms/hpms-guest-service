@@ -78,4 +78,23 @@ describe('LoyaltyService.creditStay', () => {
     });
     expect(res).toBe('duplicate');
   });
+
+  it("returns 'unknown_guest' (acked, not retried) when the guest does not exist", async () => {
+    const { tx, prisma } = makePrisma();
+    tx.processedEvent.create.mockResolvedValue({});
+    tx.loyaltyTransaction.create.mockRejectedValue(prismaError('P2003'));
+    const service = new LoyaltyService(prisma as unknown as PrismaService, fakeLogger());
+
+    const res = await service.creditStay({ eventId: 'e1', reservationId: 'r1', guestId: GUEST, totalAmount: 10 });
+    expect(res).toBe('unknown_guest');
+  });
+
+  it('rethrows other errors so the consumer retries', async () => {
+    const { tx, prisma } = makePrisma();
+    tx.processedEvent.create.mockRejectedValue(new Error('db down'));
+    const service = new LoyaltyService(prisma as unknown as PrismaService, fakeLogger());
+    await expect(
+      service.creditStay({ eventId: 'e1', reservationId: 'r1', guestId: GUEST, totalAmount: 10 }),
+    ).rejects.toThrow('db down');
+  });
 });

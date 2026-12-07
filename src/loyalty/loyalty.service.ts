@@ -1,7 +1,12 @@
 import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { LoyaltyReason } from '@prisma/client';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import { isPrismaError, UNIQUE_VIOLATION } from '../common/prisma/prisma-errors';
+import {
+  FOREIGN_KEY_VIOLATION,
+  isPrismaError,
+  RECORD_NOT_FOUND,
+  UNIQUE_VIOLATION,
+} from '../common/prisma/prisma-errors';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { CreditStayInput, CreditStayResult, LoyaltyQuery, LoyaltyResponse } from './dto/loyalty.dto';
 import { RedeemPointsDto, RedeemResponse } from './dto/redeem.dto';
@@ -85,11 +90,12 @@ export class LoyaltyService {
   }
 
   /**
-   * Credits a completed stay. Idempotent per eventId via ProcessedEvent.
-   * TODO(events): called by the RabbitMQ reservation.completed consumer.
+   * Credits a completed stay: floor(totalAmount) points, then recomputes the tier.
+   * Called by CheckoutConsumer for reservation.checked_out. Idempotent twice over:
+   * per eventId (ProcessedEvent) and per reservation (@@unique([reservationId, reason])).
    */
   async creditStay(input: CreditStayInput): Promise<CreditStayResult> {
-    const { eventId, reservationId, guestId, totalAmount } = input;
+    const { eventId, reservationId, guestId, totalAmount, correlationId } = input;
     const points = Math.floor(totalAmount);
     try {
       await this.prisma.$transaction(async (tx) => {
@@ -108,17 +114,21 @@ export class LoyaltyService {
         const tier = tierFor(guest.lifetimePoints);
         if (tier !== guest.tier) {
           await tx.guest.update({ where: { id: guestId }, data: { tier } });
-          this.logger.info({ guestId, from: guest.tier, to: tier }, 'Tier changed');
+          this.logger.info({ guestId, from: guest.tier, to: tier, correlationId, eventId }, 'Tier changed');
         }
       });
     } catch (err) {
       if (isPrismaError(err, UNIQUE_VIOLATION)) {
-        this.logger.info({ eventId, guestId, reservationId }, 'Duplicate stay event ignored');
+        this.logger.info({ eventId, guestId, reservationId, correlationId }, 'Duplicate stay event ignored');
         return 'duplicate';
       }
-      throw err;
+      if (isPrismaError(err, FOREIGN_KEY_VIOLATION) || isPrismaError(err, RECORD_NOT_FOUND)) {
+        this.logger.warn({ eventId, guestId, reservationId, correlationId }, 'Stay for unknown guest ignored');
+        return 'unknown_guest';
+      }
+      throw err; // DB trouble: the consumer rethrows -> retry -> DLQ
     }
-    this.logger.info({ eventId, guestId, reservationId, points }, 'Stay credited');
+    this.logger.info({ eventId, guestId, reservationId, points, correlationId }, 'Stay credited');
     return 'credited';
   }
 }

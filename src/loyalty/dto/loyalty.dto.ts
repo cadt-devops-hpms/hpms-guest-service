@@ -39,12 +39,14 @@ export class LoyaltyResponse {
   @ApiProperty() total!: number;
 }
 
-/** Payload of the (future) reservation.completed event. */
+/** What the reservation.checked_out consumer passes to LoyaltyService.creditStay. */
 export interface CreditStayInput {
   eventId: string;
   reservationId: string;
   guestId: string;
   totalAmount: number;
+  correlationId?: string;
 }
 
-export type CreditStayResult = 'credited' | 'duplicate';
+/** 'unknown_guest' is permanent (a retry can't create the guest), so the consumer acks it. */
+export type CreditStayResult = 'credited' | 'duplicate' | 'unknown_guest';

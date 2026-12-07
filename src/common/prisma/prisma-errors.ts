@@ -6,3 +6,4 @@ export function isPrismaError(err: unknown, code: string): err is Prisma.PrismaC
 
 export const UNIQUE_VIOLATION = 'P2002';
 export const RECORD_NOT_FOUND = 'P2025';
+export const FOREIGN_KEY_VIOLATION = 'P2003';

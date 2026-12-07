@@ -2,12 +2,15 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { correlationIdMiddleware } from './correlation/correlation-id.middleware';
 import { AllExceptionsFilter } from './filters/all-exceptions.filter';
+import { metricsMiddleware } from './metrics/metrics';
 
 export const API_KEY_SCHEME = 'x-api-key';
 
 /** Shared app wiring, used by main.ts and the integration tests. */
 export function configureApp(app: INestApplication): void {
+  // Correlation id first: logs, metrics and errors all share it.
   app.use(correlationIdMiddleware);
+  app.use(metricsMiddleware);
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
   );

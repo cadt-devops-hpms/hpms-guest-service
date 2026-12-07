@@ -22,7 +22,10 @@ export function loggerConfig(): Params {
         'req.headers["x-api-key"]',
         '*.passportOrIdNumber',
       ],
-      autoLogging: { ignore: (req: IncomingMessage) => (req.url ?? '').startsWith('/health') },
+      // Prometheus scrapes /metrics every 15 s: don't log it.
+      autoLogging: {
+        ignore: (req: IncomingMessage) => /^\/(health|metrics)(\/|\?|$)/.test(req.url ?? ''),
+      },
     },
   };
 }

@@ -4,15 +4,18 @@ import { Logger } from 'nestjs-pino';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/common/app-setup';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { CheckoutConsumer } from '../../src/loyalty/checkout.consumer';
 import { LoyaltyService } from '../../src/loyalty/loyalty.service';
 
 export interface TestContext {
   app: INestApplication;
   prisma: PrismaService;
   loyalty: LoyaltyService;
+  consumer: CheckoutConsumer;
 }
 
 export async function createTestApp(): Promise<TestContext> {
+  delete process.env.RABBITMQ_URL; // never talk to a real broker from tests
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app = moduleRef.createNestApplication({ bufferLogs: true });
   app.useLogger(app.get(Logger));
@@ -20,7 +23,7 @@ export async function createTestApp(): Promise<TestContext> {
   await app.init();
   const prisma = app.get(PrismaService);
   await assertTestDatabase(prisma);
-  return { app, prisma, loyalty: app.get(LoyaltyService) };
+  return { app, prisma, loyalty: app.get(LoyaltyService), consumer: app.get(CheckoutConsumer) };
 }
 
 export async function resetDb(prisma: PrismaService): Promise<void> {
