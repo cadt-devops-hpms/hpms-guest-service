@@ -434,6 +434,6 @@ Based on `lifetimePoints`, so redeeming points never drops a guest's tier.
 | `ADJUSTMENT` | Reserved for manual corrections |
 
 > **How points are earned:** stay points are credited when a guest checks out, via the
-> `reservation.checked_out` event (RabbitMQ queue `guest-service.q`): 1 point per 1 USD of
+> `reservation.checked_out` event (sent by reservation-service to `POST /events`): 1 point per 1 USD of
 > `totalAmount`, rounded down. There is no HTTP endpoint for crediting points. Each event, and
 > each reservation, is credited at most once.

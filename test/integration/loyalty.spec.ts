@@ -139,4 +139,22 @@ describe('Loyalty (integration)', () => {
     await request(http).get(`/guests/${randomUUID()}/loyalty`).expect(404);
     await request(http).get('/guests/nope/loyalty').expect(400);
   });
+
+  it('POST /events with a check-out credits the stay (how reservation-service delivers it)', async () => {
+    const guestId = await guestWithPoints(0);
+    const evt = {
+      eventId: randomUUID(),
+      eventType: 'reservation.checked_out',
+      correlationId: randomUUID(),
+      occurredAt: new Date().toISOString(),
+      producer: 'reservation-service',
+      version: 1,
+      payload: { reservationId: randomUUID(), roomId: randomUUID(), guestId, totalAmount: 120 },
+    };
+    const res = await request(http).post('/events').send(evt).expect(200);
+    expect(res.body).toMatchObject({ handled: true });
+    await request(http).post('/events').send(evt).expect(200); // a retried delivery
+    const guest = await ctx.prisma.guest.findUniqueOrThrow({ where: { id: guestId } });
+    expect(guest.loyaltyPointsBalance).toBe(120);
+  });
 });

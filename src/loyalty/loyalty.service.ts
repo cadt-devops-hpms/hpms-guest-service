@@ -126,7 +126,7 @@ export class LoyaltyService {
         this.logger.warn({ eventId, guestId, reservationId, correlationId }, 'Stay for unknown guest ignored');
         return 'unknown_guest';
       }
-      throw err; // DB trouble: the consumer rethrows -> retry -> DLQ
+      throw err; // DB trouble: POST /events answers 500 -> the sender retries
     }
     this.logger.info({ eventId, guestId, reservationId, points, correlationId }, 'Stay credited');
     return 'credited';

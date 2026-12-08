@@ -36,10 +36,11 @@ on the response and on every JSON log line.
   is idempotent per `eventId` (`ProcessedEvent` table) and recomputes the tier:
   SILVER ≥ 1,000, GOLD ≥ 5,000, PLATINUM ≥ 15,000 lifetime points.
   `CheckoutConsumer` (`src/loyalty/checkout.consumer.ts`) calls it for every `reservation.checked_out`
-  event on queue `guest-service.q`. Duplicates (same `eventId` or same reservation) and unknown
-  guests are logged and acked. DB errors are retried 3 times on our own queue, then
-  dead-lettered to `guest-service.dlq`. Without `RABBITMQ_URL` the consumer doesn't run
-  (the service logs a warning), which is how the tests run.
+  event that reservation-service sends to `POST /events` (`src/loyalty/events.controller.ts`,
+  hidden from Swagger). Duplicates (same `eventId` or same reservation) and unknown guests are
+  logged and answer 200. DB errors answer 500, and reservation-service retries (3 attempts).
+  Under Docker Compose only the other containers can reach `/events` (Caddy has no route for it);
+  on Render it needs `X-Api-Key` like every write.
 - `PATCH` never changes tier or points; only the ledger does.
 
 ## Environment
@@ -50,7 +51,6 @@ on the response and on every JSON log line.
 | `PORT` | `3001` | HTTP port |
 | `DOCS_PREFIX` | `guests` | Swagger served at `/${DOCS_PREFIX}/docs` |
 | `DATABASE_URL` | `postgresql://guest_user:change-me@localhost:5435/guest_db` | Postgres connection |
-| `RABBITMQ_URL` | `amqp://hpms:change-me@localhost:5672` | Broker for the loyalty consumer. Optional locally, required in compose / on the VM |
 | `TEST_DATABASE_URL` | `postgresql://guest_user:change-me@localhost:5435/guest_db_test` | Optional. If set, integration tests use it instead of `DATABASE_URL` |
 | `LOG_LEVEL` | `info` | Optional pino level (tests default to `silent`) |
 
@@ -101,6 +101,3 @@ CI (`.github/workflows/ci.yml`) runs lint, tsc, unit tests, migrations and integ
 PR. On `main` it pushes `<DOCKERHUB_NAMESPACE>/hpms-guest-service:<sha>` and `:latest` to Docker Hub
 and sends `service-released` to `hpms-infra`, which deploys that SHA (guide §10). Needed: org secrets
 `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `INFRA_DISPATCH_TOKEN` and org variable `DOCKERHUB_NAMESPACE`.
-
-`@golevelup/nestjs-rabbitmq` → `amqp-connection-manager` → `promise-breaker@7` is ESM-only. Node 22
-loads it natively; Jest needs the `transformIgnorePatterns` entry in `package.json`.
