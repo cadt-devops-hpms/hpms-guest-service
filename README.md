@@ -3,12 +3,26 @@
 Guest profiles and the loyalty ledger for the HPMS (Hotel Property Management System).
 NestJS 11 · Prisma 6 · PostgreSQL 16+.
 
+## Live deployment
+
+Deployed on [Render](https://render.com) (free plan, Singapore) with its own [Neon](https://neon.tech) PostgreSQL database.
+
+| | URL |
+|---|---|
+| API | https://hpms-guest-service.onrender.com/guests |
+| Swagger UI (docs) | https://hpms-guest-service.onrender.com/guests/docs |
+| OpenAPI JSON | https://hpms-guest-service.onrender.com/guests/docs-json |
+| Health | https://hpms-guest-service.onrender.com/health |
+
+Free Render services sleep after 15 idle minutes, so the first request can take about a minute. Writes (`POST`, `PATCH`) need the `X-Api-Key` header.
+
 ## Endpoints
 
 Full reference with request/response examples: **[API_REFERENCE.md](API_REFERENCE.md)**.
 
 Swagger UI: `http://localhost:3001/guests/docs` (OpenAPI JSON at `/guests/docs-json`).
-The `x-api-key` header is declared in Swagger but enforced by the API gateway, not here.
+The `x-api-key` header is checked by Caddy under Docker Compose, and by the service itself when
+`API_KEY` is set (Render).
 
 | Method | Path | Success | Errors |
 |---|---|---|---|
